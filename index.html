@@ -1,0 +1,721 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Aetheris Pro · 相机推拉缩放 v3.9</title>
+    <style>
+        :root { --cyan:#00f2ff; --magenta:#ff2d95; --gold:#ffb347; --bg:#000010; }
+        * { margin:0; padding:0; box-sizing:border-box; }
+        body { background:var(--bg); color:#fff; overflow:hidden; font-family:'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif; user-select:none; -webkit-user-select:none; -webkit-tap-highlight-color:transparent; cursor:crosshair; }
+        canvas { display:block; position:fixed; inset:0; z-index:1; }
+        #loader { position:fixed; inset:0; background:radial-gradient(ellipse at center, #0a0a2e 0%, #000010 100%); display:flex; justify-content:center; align-items:center; z-index:1000; flex-direction:column; transition:opacity 0.6s ease, visibility 0.6s ease; }
+        #loader.hidden { opacity:0; visibility:hidden; pointer-events:none; }
+        .loader-ring { width:60px; height:60px; border:3px solid transparent; border-top-color:var(--cyan); border-right-color:var(--magenta); border-radius:50%; animation:loaderSpin 1.2s cubic-bezier(0.6,0.2,0.4,0.8) infinite; position:relative; }
+        .loader-ring::after { content:''; position:absolute; inset:8px; border:2px solid transparent; border-bottom-color:#fff; border-left-color:var(--gold); border-radius:50%; animation:loaderSpin 2s linear infinite reverse; }
+        @keyframes loaderSpin { to { transform:rotate(360deg); } }
+        #loader p { margin-top:24px; font-size:13px; letter-spacing:3px; color:#aaa; text-transform:uppercase; animation:pulseText 1.8s ease-in-out infinite; }
+        @keyframes pulseText { 0%,100%{opacity:0.4;} 50%{opacity:1;} }
+        #ui { position:fixed; top:24px; left:24px; padding:20px 24px; background:rgba(10,10,30,0.75); backdrop-filter:blur(20px); -webkit-backdrop-filter:blur(20px); border-radius:18px; z-index:100; border:1px solid rgba(255,255,255,0.12); box-shadow:0 8px 40px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.04); min-width:240px; max-width:280px; transition:all 0.3s ease; display:flex; flex-direction:column; gap:14px; }
+        #ui:hover { border-color:rgba(255,255,255,0.25); box-shadow:0 12px 50px rgba(0,0,0,0.6), 0 0 30px rgba(0,242,255,0.08), inset 0 1px 0 rgba(255,255,255,0.06); }
+        #ui h3 { font-size:18px; font-weight:700; letter-spacing:2px; margin:0; background:linear-gradient(135deg, var(--cyan), #8b5cf6); -webkit-background-clip:text; -webkit-text-fill-color:transparent; }
+        #ui .subtitle { font-size:10px; color:#777; letter-spacing:1.5px; text-transform:uppercase; margin:0; }
+        #ui label { font-size:11px; color:#999; letter-spacing:1px; text-transform:uppercase; display:block; }
+        #photo-section { border-top:1px solid rgba(255,255,255,0.1); padding-top:8px; display:flex; flex-direction:column; gap:8px; }
+        #photo-upload { display:none; }
+        #photo-btn { width:100%; padding:8px 12px; background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.2); border-radius:8px; color:#ccc; font-size:12px; cursor:pointer; transition:all 0.2s ease; text-align:center; letter-spacing:1px; }
+        #photo-btn:hover { background:rgba(255,255,255,0.12); border-color:var(--cyan); box-shadow:0 0 15px rgba(0,242,255,0.2); }
+        #photo-list { display:flex; flex-wrap:wrap; gap:6px; max-height:100px; overflow-y:auto; }
+        .photo-thumb { position:relative; width:42px; height:42px; border-radius:6px; overflow:hidden; border:2px solid rgba(255,255,255,0.2); background:#1a1a2e; cursor:pointer; transition:0.2s; }
+        .photo-thumb:hover { border-color:var(--cyan); box-shadow:0 0 10px rgba(0,242,255,0.3); }
+        .photo-thumb img { width:100%; height:100%; object-fit:cover; display:block; }
+        .photo-thumb .remove-photo { position:absolute; top:2px; right:2px; width:16px; height:16px; background:rgba(0,0,0,0.7); color:#fff; border:none; border-radius:50%; font-size:10px; line-height:16px; text-align:center; cursor:pointer; opacity:0; transition:0.2s; }
+        .photo-thumb:hover .remove-photo { opacity:1; }
+        #toggle-photo-btn { width:100%; padding:6px 10px; background:rgba(255,45,149,0.1); border:1px solid rgba(255,45,149,0.3); border-radius:8px; color:var(--magenta); font-size:11px; cursor:pointer; letter-spacing:1px; transition:all 0.2s ease; }
+        #toggle-photo-btn.active { background:rgba(0,242,255,0.15); border-color:var(--cyan); color:var(--cyan); }
+        #mode-indicator { display:inline-block; padding:4px 10px; border-radius:20px; background:rgba(0,242,255,0.15); color:var(--cyan); border:1px solid rgba(0,242,255,0.3); transition:all 0.4s ease; }
+        #mode-indicator.mouse-mode { background:rgba(255,179,71,0.15); color:var(--gold); border-color:rgba(255,179,71,0.3); }
+        #scale-display span { color:#aaa; font-weight:600; }
+        #export-btn { width:100%; padding:8px; background:rgba(0,242,255,0.1); border:1px solid rgba(0,242,255,0.4); border-radius:8px; color:var(--cyan); font-size:12px; cursor:pointer; letter-spacing:1px; transition:all 0.2s ease; }
+        #export-btn:hover { background:rgba(0,242,255,0.25); box-shadow:0 0 15px rgba(0,242,255,0.3); }
+        #camera-preview { position:fixed; right:24px; bottom:24px; width:160px; height:120px; border:2px solid rgba(0,242,255,0.5); border-radius:14px; overflow:hidden; z-index:100; box-shadow:0 8px 30px rgba(0,0,0,0.5), 0 0 20px rgba(0,242,255,0.1); transition:all 0.4s ease; background:#000; }
+        #camera-preview.hidden { opacity:0; visibility:hidden; transform:translateY(20px); }
+        #camera-preview video { width:100%; height:100%; object-fit:cover; transform:scaleX(-1); }
+        .preview-label { position:absolute; bottom:6px; left:8px; font-size:9px; color:rgba(255,255,255,0.7); letter-spacing:1px; text-shadow:0 0 6px rgba(0,0,0,0.8); }
+        #frozen-hint { position:fixed; bottom:30px; left:50%; transform:translateX(-50%); color:var(--cyan); font-size:14px; letter-spacing:2px; background:rgba(0,0,0,0.7); padding:8px 24px; border-radius:30px; backdrop-filter:blur(8px); border:1px solid rgba(0,242,255,0.4); z-index:200; pointer-events:none; opacity:0; transition:opacity 0.3s; white-space:nowrap; }
+        #photo-caption { position:fixed; top:calc(50% - 190px); left:50%; transform:translateX(-50%); z-index:300; min-width:300px; max-width:80vw; background:rgba(0,0,0,0.65); backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px); border:1px solid rgba(0,242,255,0.4); border-radius:16px; padding:12px 20px; font-size:18px; color:#fff; text-align:center; outline:none; box-shadow:0 0 30px rgba(0,242,255,0.15); transition:opacity 0.3s; opacity:0; pointer-events:none; caret-color:var(--cyan); }
+        #photo-caption:empty::before { content:'✨ 点击这里输入描述...'; color:rgba(255,255,255,0.5); }
+        #photo-caption.visible { opacity:1; pointer-events:auto; }
+        @media (max-width:768px) { #ui { top:10px; left:10px; padding:12px 14px; gap:10px; min-width:180px; max-width:220px; } #ui h3 { font-size:15px; } #camera-preview { width:100px; height:75px; right:10px; bottom:10px; } .photo-thumb { width:34px; height:34px; } #frozen-hint { font-size:12px; padding:6px 16px; } #photo-caption { top:calc(50% - 140px); font-size:16px; min-width:240px; } }
+    </style>
+</head>
+<body>
+<div id="loader"><div class="loader-ring"></div><p>初始化系统内核...</p></div>
+<div id="ui">
+    <h3>AETHERIS PRO</h3>
+    <p class="subtitle">相机推拉缩放 v3.9</p>
+    <div id="photo-section">
+        <label>📷 照片粒子 (多张均匀混合)</label>
+        <input type="file" id="photo-upload" accept="image/*" multiple style="display:none;">
+        <button id="photo-btn">➕ 添加照片</button>
+            <button id="save-btn">💾 保存相册</button>
+            <button id="import-btn">📥 导入相册</button>
+        <div id="photo-list"></div>
+        <button id="toggle-photo-btn">显示照片粒子</button>
+    </div>
+    <div>
+        <span id="mode-indicator">🖐 手势模式</span>
+        <div id="scale-display">缩放: <span>1.00x</span></div>
+    </div>
+    <button id="export-btn">📤 导出分享文件</button>
+    <button id="cloud-save-btn">☁️ 上传到云端</button>
+    <button id="share-link-btn" style="display:none;">📋 复制分享链接</button>
+    <input type="text" id="share-input" style="display:none; width:100%; padding:6px; font-size:10px; background:#1a1a2e; color:#0f0; border:1px solid var(--cyan); border-radius:4px;" readonly>
+</div>
+<div id="camera-preview">
+    <video id="video" autoplay playsinline muted></video>
+    <span class="preview-label">LIVE</span>
+</div>
+<div id="frozen-hint">🔍 第 1/1 张 · 空格切换 · 双击空白或ESC退出</div>
+<div id="photo-caption" contenteditable="true" spellcheck="false"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.0.0/dist/module.min.js"></script>
+
+<script>
+(function() {
+    // --- DOM 元素 ---
+    const loader = document.getElementById('loader');
+    const modeIndicator = document.getElementById('mode-indicator');
+    const scaleDisplay = document.getElementById('scale-display').querySelector('span');
+    const cameraPreview = document.getElementById('camera-preview');
+    const videoEl = document.getElementById('video');
+    const photoUpload = document.getElementById('photo-upload');
+    const photoBtn = document.getElementById('photo-btn');
+    const photoListDiv = document.getElementById('photo-list');
+    const togglePhotoBtn = document.getElementById('toggle-photo-btn');
+    const exportBtn = document.getElementById('export-btn');
+    const frozenHint = document.getElementById('frozen-hint');
+    const photoCaption = document.getElementById('photo-caption');
+    const saveBtn = document.getElementById('save-btn');
+    const importBtn = document.getElementById('import-btn');
+    const cloudSaveBtn = document.getElementById('cloud-save-btn');
+    const shareLinkBtn = document.getElementById('share-link-btn');
+    const shareInput = document.getElementById('share-input');
+
+    // --- 参数 ---
+    const MAIN_PARTICLE_COUNT = 11000;
+    const GLOW_PARTICLE_COUNT = 4000;
+    const BG_STAR_COUNT = 2500;
+    const TOTAL_PHOTO_COUNT = 2000;
+    const BASE_CAMERA_Z = 52;
+
+    // --- Three.js 基础 ---
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(70, window.innerWidth/window.innerHeight, 0.5, 200);
+    camera.position.z = BASE_CAMERA_Z;
+    camera.lookAt(0, 0, 0);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.domElement.style.position = 'fixed';
+    renderer.domElement.style.inset = '0';
+    renderer.domElement.style.zIndex = '1';
+    document.body.appendChild(renderer.domElement);
+
+    // --- 光点贴图 ---
+    function createGlowTexture(inner, outer, size, falloff) {
+        const c = document.createElement('canvas');
+        c.width=size; c.height=size;
+        const ctx=c.getContext('2d');
+        const h=size/2;
+        const g=ctx.createRadialGradient(h,h,0,h,h,h*falloff);
+        g.addColorStop(0,inner); g.addColorStop(0.15,inner); g.addColorStop(0.5,outer); g.addColorStop(1,'rgba(0,0,0,0)');
+        ctx.fillStyle=g; ctx.fillRect(0,0,size,size);
+        const t=new THREE.CanvasTexture(c); t.needsUpdate=true; t.minFilter=THREE.LinearFilter; return t;
+    }
+    const mainTexture=createGlowTexture('rgba(255,255,255,1)','rgba(0,200,255,0.6)',128,0.7);
+    const glowTexture=createGlowTexture('rgba(255,255,255,0.9)','rgba(100,80,255,0.3)',128,0.85);
+    const starTexture=createGlowTexture('rgba(255,255,255,1)','rgba(180,200,255,0.5)',64,0.5);
+
+    // --- 背景星场 ---
+    const bgGeo=new THREE.BufferGeometry();
+    const bgPos=new Float32Array(BG_STAR_COUNT*3),bgCol=new Float32Array(BG_STAR_COUNT*3);
+    for(let i=0;i<BG_STAR_COUNT;i++){
+        const th=Math.random()*Math.PI*2,ph=Math.acos(2*Math.random()-1),r=35+Math.random()*55;
+        bgPos[i*3]=r*Math.sin(ph)*Math.cos(th); bgPos[i*3+1]=r*Math.sin(ph)*Math.sin(th); bgPos[i*3+2]=r*Math.cos(ph);
+        const b=0.3+Math.random()*0.7; bgCol[i*3]=0.6*b; bgCol[i*3+1]=0.75*b; bgCol[i*3+2]=b;
+    }
+    bgGeo.setAttribute('position',new THREE.BufferAttribute(bgPos,3));
+    bgGeo.setAttribute('color',new THREE.BufferAttribute(bgCol,3));
+    const bgMat=new THREE.PointsMaterial({size:0.08,map:starTexture,vertexColors:true,blending:THREE.AdditiveBlending,depthWrite:false,transparent:true,opacity:0.7});
+    const bgStars=new THREE.Points(bgGeo,bgMat); scene.add(bgStars);
+
+    // --- 主体粒子 ---
+    const mainGeo=new THREE.BufferGeometry();
+    const mainPosArr=new Float32Array(MAIN_PARTICLE_COUNT*3),mainColArr=new Float32Array(MAIN_PARTICLE_COUNT*3);
+    const mainTgtPos=new Float32Array(MAIN_PARTICLE_COUNT*3),mainTgtCol=new Float32Array(MAIN_PARTICLE_COUNT*3);
+
+    function genSphere(cnt,rad,thick,fillR){
+        const p=new Float32Array(cnt*3),c=new Float32Array(cnt*3);
+        for(let i=0;i<cnt;i++){
+            const th=Math.random()*Math.PI*2,ph=Math.acos(2*Math.random()-1);
+            let r; const rd=Math.random();
+            if(rd<fillR)r=Math.cbrt(Math.random())*rad;
+            else if(rd<0.85)r=rad-thick*0.5+Math.random()*thick;
+            else r=rad+Math.random()*thick*0.8;
+            p[i*3]=r*Math.sin(ph)*Math.cos(th); p[i*3+1]=r*Math.sin(ph)*Math.sin(th); p[i*3+2]=r*Math.cos(ph);
+            const dr=r/(rad+thick),w=1-dr;
+            c[i*3]=0.1+w*0.5; c[i*3+1]=0.5+w*0.4; c[i*3+2]=0.6+(1-w)*0.4;
+        }
+        return {p,c};
+    }
+    const mInit=genSphere(MAIN_PARTICLE_COUNT,22,5,0.35);
+    mainPosArr.set(mInit.p); mainTgtPos.set(mInit.p); mainColArr.set(mInit.c); mainTgtCol.set(mInit.c);
+    mainGeo.setAttribute('position',new THREE.BufferAttribute(mainPosArr,3));
+    mainGeo.setAttribute('color',new THREE.BufferAttribute(mainColArr,3));
+    const mainMat=new THREE.PointsMaterial({size:0.35,map:mainTexture,vertexColors:true,blending:THREE.AdditiveBlending,depthWrite:false,transparent:true,opacity:0.9});
+    const mainPoints=new THREE.Points(mainGeo,mainMat); scene.add(mainPoints);
+
+    // 光晕层
+    const glowGeo=new THREE.BufferGeometry();
+    const glowPosArr=new Float32Array(GLOW_PARTICLE_COUNT*3),glowColArr=new Float32Array(GLOW_PARTICLE_COUNT*3);
+    const glowTgtPos=new Float32Array(GLOW_PARTICLE_COUNT*3),glowTgtCol=new Float32Array(GLOW_PARTICLE_COUNT*3);
+    const gInit=genSphere(GLOW_PARTICLE_COUNT,26,8,0.5);
+    glowPosArr.set(gInit.p); glowTgtPos.set(gInit.p); glowColArr.set(gInit.c); glowTgtCol.set(gInit.c);
+    glowGeo.setAttribute('position',new THREE.BufferAttribute(glowPosArr,3));
+    glowGeo.setAttribute('color',new THREE.BufferAttribute(glowColArr,3));
+    const glowMat=new THREE.PointsMaterial({size:0.22,map:glowTexture,vertexColors:true,blending:THREE.AdditiveBlending,depthWrite:false,transparent:true,opacity:0.65});
+    const glowPoints=new THREE.Points(glowGeo,glowMat); scene.add(glowPoints);
+
+    // --- 照片系统 ---
+    const photoTextures=[];
+    const photoGroups=[];
+    const photoPositions=new Float32Array(TOTAL_PHOTO_COUNT*3);
+    const photoTargetPositions=new Float32Array(TOTAL_PHOTO_COUNT*3);
+    const photoInit=genSphere(TOTAL_PHOTO_COUNT,22,5,0.35);
+    photoPositions.set(photoInit.p); photoTargetPositions.set(photoInit.p);
+    const basePhotoPositions=new Float32Array(photoInit.p); // 静态基础形状
+    let showPhotoMode=false;
+    let photoRotationY=0, photoRotationX=0;
+
+    function rebuildPhotoGroups(){
+        photoGroups.forEach(g=>scene.remove(g)); photoGroups.length=0;
+        if(photoTextures.length===0){ if(showPhotoMode)togglePhotoMode(false); return; }
+        const base=Math.floor(TOTAL_PHOTO_COUNT/photoTextures.length), rem=TOTAL_PHOTO_COUNT%photoTextures.length;
+        let start=0;
+        const geo=new THREE.PlaneGeometry(1.2,1.2);
+        for(let i=0;i<photoTextures.length;i++){
+            const cnt=base+(i<rem?1:0);
+            const mat=new THREE.MeshBasicMaterial({map:photoTextures[i],side:THREE.DoubleSide,transparent:true,depthWrite:false});
+            const mesh=new THREE.InstancedMesh(geo,mat,cnt);
+            mesh.userData={startIndex:start, count:cnt};
+            mesh.visible=showPhotoMode;
+            scene.add(mesh); photoGroups.push(mesh);
+            const dummy=new THREE.Object3D();
+            for(let j=0;j<cnt;j++){
+                const idx=start+j;
+                dummy.position.set(photoPositions[idx*3],photoPositions[idx*3+1],photoPositions[idx*3+2]);
+                dummy.scale.set(1,1,1); dummy.updateMatrix();
+                mesh.setMatrixAt(j,dummy.matrix);
+            }
+            mesh.instanceMatrix.needsUpdate=true;
+            start+=cnt;
+        }
+    }
+
+    // 核心：相机推拉缩放，照片大小不变
+    function updatePhotoInstances(offsetX=0, offsetY=0) {
+        const dummy=new THREE.Object3D(); const worldPos=new THREE.Vector3();
+        for(const mesh of photoGroups){
+            const {startIndex,count}=mesh.userData;
+            for(let j=0;j<count;j++){
+                const idx=startIndex+j;
+                worldPos.set(photoPositions[idx*3]+offsetX, photoPositions[idx*3+1]+offsetY, photoPositions[idx*3+2]);
+                dummy.position.copy(worldPos);
+                dummy.lookAt(camera.position);
+                dummy.rotateY(Math.PI);
+                dummy.scale.set(1,1,1); // 固定大小
+                dummy.updateMatrix();
+                mesh.setMatrixAt(j,dummy.matrix);
+            }
+            mesh.instanceMatrix.needsUpdate=true;
+        }
+    }
+
+    function togglePhotoMode(enable){
+        if(enable&&photoTextures.length===0){ alert('请先添加至少一张照片！'); return; }
+        showPhotoMode=enable;
+        photoGroups.forEach(m=>m.visible=enable);
+        mainPoints.visible=!enable; glowPoints.visible=!enable;
+        togglePhotoBtn.textContent=enable?'显示光点粒子':'显示照片粒子';
+        togglePhotoBtn.classList.toggle('active',enable);
+    }
+
+    photoBtn.addEventListener('click',()=>photoUpload.click());
+    photoUpload.addEventListener('change',async e=>{
+        const files=Array.from(e.target.files);
+        if(!files.length)return;
+        for(const f of files){
+            try{
+                const tex=await loadImageTexture(f);
+                tex.userData.caption='';
+                photoTextures.push(tex);
+                addPhotoThumbnail(f,tex);
+            }catch(err){ console.warn('加载失败',f.name,err); }
+        }
+        rebuildPhotoGroups();
+        if(!showPhotoMode&&photoTextures.length>0)togglePhotoMode(true);
+        photoUpload.value='';
+        saveToLocal(); // 添加照片后自动保存
+    });
+    // 存档相关
+    function getPhotoDataArr() {
+        return photoTextures.map(t => ({
+            dataURL: t.userData.dataURL,
+            caption: t.userData.caption || '',
+            fileName: t.userData.fileName || ''
+        }));
+    }
+
+    // ========== Supabase 云端存档 ==========
+    // 注意：需要在 Supabase 注册并创建表，详见部署指南
+    const SUPABASE_URL = 'https://fnepywfdhceqyennje.supabase.co'; // 替换为你的URL
+    const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImZuZXB5d2ZkaGNlcXllbm55bmplIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzc2MjQ3MDUsImV4cCI6MjA5MzIwMDcwNX0.UstjAIWQsEnD1rBvjDVOynFAEuS6T2uad2Xs1W7-Suc'; // 替换为你的公开API Key
+    let supabase = null;
+    
+    function initSupabase() {
+        if (SUPABASE_URL === 'https://your-project.supabase.co' || SUPABASE_KEY === 'your-anon-key') {
+            console.warn('Supabase 未配置，云端存档功能不可用。请参考部署指南配置。');
+            cloudSaveBtn.disabled = true;
+            return;
+        }
+        supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+    }
+
+    function compressImage(dataURL, maxWidth = 800, quality = 0.7) {
+        return new Promise((resolve) => {
+            const img = new Image();
+            img.onload = () => {
+                const canvas = document.createElement('canvas');
+                let w = img.width, h = img.height;
+                if (w > maxWidth) { h = (h * maxWidth) / w; w = maxWidth; }
+                canvas.width = w; canvas.height = h;
+                const ctx = canvas.getContext('2d');
+                ctx.drawImage(img, 0, 0, w, h);
+                resolve(canvas.toDataURL('image/jpeg', quality));
+            };
+            img.src = dataURL;
+        });
+    }
+
+    async function saveToCloud() {
+        if (!supabase) { alert('云端服务未配置'); return; }
+        try {
+            cloudSaveBtn.textContent = '☁️ 上传中...';
+            cloudSaveBtn.disabled = true;
+            const data = getPhotoDataArr();
+            const compressedData = [];
+            for (const item of data) {
+                const compressed = await compressImage(item.dataURL);
+                compressedData.push({
+                    dataURL: compressed,
+                    caption: item.caption,
+                    fileName: item.fileName
+                });
+            }
+            const { data: res, error } = await supabase.from('albums').insert({
+                album_data: JSON.stringify(compressedData),
+                created_at: new Date().toISOString()
+            }).select();
+            if (error) throw error;
+            const albumId = res[0].id;
+            const shareUrl = `${window.location.origin}${window.location.pathname}?album=${albumId}`;
+            shareInput.value = shareUrl;
+            shareInput.style.display = 'block';
+            shareLinkBtn.style.display = 'block';
+            alert('✅ 上传成功！');
+            shareLinkBtn.onclick = () => {
+                shareInput.select();
+                document.execCommand('copy');
+                alert('分享链接已复制到剪贴板！');
+            };
+        } catch (e) {
+            alert('上传失败：' + e.message);
+        } finally {
+            cloudSaveBtn.textContent = '☁️ 上传到云端';
+            cloudSaveBtn.disabled = false;
+        }
+    }
+
+    async function loadFromCloud(albumId) {
+        if (!supabase) return;
+        try {
+            const { data, error } = await supabase.from('albums').select('album_data').eq('id', albumId).single();
+            if (error) throw error;
+            const arr = JSON.parse(data.album_data);
+            loadPhotoDataArr(arr);
+            saveToLocal();
+        } catch (e) {
+            console.warn('加载云端存档失败', e.message);
+        }
+    }
+
+    function getAlbumIdFromURL() {
+        const params = new URLSearchParams(window.location.search);
+        return params.get('album');
+    }
+
+    function saveToLocal() {
+        try {
+            const data = getPhotoDataArr();
+            localStorage.setItem('aetheris_album', JSON.stringify(data));
+        } catch (e) { alert('保存失败：' + e.message); }
+    }
+
+    function loadFromLocal() {
+        try {
+            const str = localStorage.getItem('aetheris_album');
+            if (!str) return;
+            const arr = JSON.parse(str);
+            loadPhotoDataArr(arr);
+        } catch (e) { alert('加载本地存档失败：' + e.message); }
+    }
+
+    function loadPhotoDataArr(arr) {
+        // 清空现有
+        photoTextures.forEach(t => t.dispose());
+        photoTextures.length = 0;
+        photoListDiv.innerHTML = '';
+        (async () => {
+            for (const item of arr) {
+                try {
+                    const tex = await loadImageTextureFromDataURL(item.dataURL, item.fileName);
+                    tex.userData.caption = item.caption || '';
+                    photoTextures.push(tex);
+                    addPhotoThumbnailFromDataURL(item.dataURL, tex);
+                } catch (err) { console.warn('加载存档图片失败', item.fileName, err); }
+            }
+            rebuildPhotoGroups();
+            if (!showPhotoMode && photoTextures.length > 0) togglePhotoMode(true);
+        })();
+    }
+
+    function loadImageTextureFromDataURL(dataURL, fileName) {
+        return new Promise((resolve, reject) => {
+            const img = new Image();
+            img.onload = () => {
+                const tex = new THREE.CanvasTexture(img);
+                tex.minFilter = THREE.LinearMipmapLinearFilter; tex.magFilter = THREE.LinearFilter;
+                tex.userData = { fileName: fileName || '', dataURL, caption: '' };
+                resolve(tex);
+            };
+            img.onerror = reject;
+            img.src = dataURL;
+        });
+    }
+
+    function addPhotoThumbnailFromDataURL(dataURL, tex) {
+        const div = document.createElement('div'); div.className = 'photo-thumb';
+        const img = document.createElement('img'); img.src = dataURL; div.appendChild(img);
+        const btn = document.createElement('button'); btn.className = 'remove-photo'; btn.textContent = '×';
+        btn.onclick = e => { e.stopPropagation(); removePhotoTexture(tex); div.remove(); saveToLocal(); };
+        div.appendChild(btn);
+        photoListDiv.appendChild(div);
+    }
+
+    saveBtn.addEventListener('click', saveToLocal);
+    cloudSaveBtn.addEventListener('click', saveToCloud);
+    importBtn.addEventListener('click', () => {
+        const input = document.createElement('input');
+        input.type = 'file';
+        input.accept = '.json,.album';
+        input.onchange = e => {
+            const file = e.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = e2 => {
+                try {
+                    const arr = JSON.parse(e2.target.result);
+                    loadPhotoDataArr(arr);
+                    saveToLocal();
+                } catch (err) { alert('导入失败：' + err.message); }
+            };
+            reader.readAsText(file);
+        };
+        input.click();
+    });
+
+    // 删除照片时自动保存
+    const oldRemovePhotoTexture = removePhotoTexture;
+    removePhotoTexture = function(tex) {
+        oldRemovePhotoTexture(tex);
+        saveToLocal();
+    };
+
+    // 冻结描述编辑时自动保存
+    photoCaption.addEventListener('input', () => { saveToLocal(); });
+
+    // 页面加载时初始化Supabase并加载相册
+    window.addEventListener('DOMContentLoaded', async () => {
+        initSupabase();
+        const albumId = getAlbumIdFromURL();
+        if (albumId) {
+            await loadFromCloud(albumId);
+        } else {
+            loadFromLocal();
+        }
+    });
+
+    function loadImageTexture(file){
+        return new Promise((resolve,reject)=>{
+            const reader=new FileReader();
+            reader.onload=e=>{
+                const img=new Image();
+                img.onload=()=>{
+                    const tex=new THREE.CanvasTexture(img);
+                    tex.minFilter=THREE.LinearMipmapLinearFilter; tex.magFilter=THREE.LinearFilter;
+                    tex.userData={fileName:file.name,dataURL:e.target.result,caption:''};
+                    resolve(tex);
+                };
+                img.onerror=reject;
+                img.src=e.target.result;
+            };
+            reader.onerror=reject;
+            reader.readAsDataURL(file);
+        });
+    }
+    function addPhotoThumbnail(file,tex){
+        const div=document.createElement('div'); div.className='photo-thumb';
+        const img=document.createElement('img'); img.src=URL.createObjectURL(file); div.appendChild(img);
+        const btn=document.createElement('button'); btn.className='remove-photo'; btn.textContent='×';
+        btn.onclick=e=>{e.stopPropagation(); removePhotoTexture(tex); div.remove();};
+        div.appendChild(btn);
+        photoListDiv.appendChild(div);
+    }
+    function removePhotoTexture(tex){
+        const idx=photoTextures.indexOf(tex);
+        if(idx!==-1){ photoTextures.splice(idx,1); tex.dispose(); rebuildPhotoGroups(); if(!photoTextures.length&&showPhotoMode)togglePhotoMode(false); }
+    }
+    togglePhotoBtn.addEventListener('click',()=>togglePhotoMode(!showPhotoMode));
+
+    // 导出
+    exportBtn.addEventListener('click',()=>{
+        if(!photoTextures.length){ alert('请先添加照片'); return; }
+        const imgs=getPhotoDataArr();
+        // 生成可分享的 json 存档
+        const blob=new Blob([JSON.stringify(imgs)],{type:'application/json'});
+        const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='aetheris_album.json';
+        document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    });
+    // 保留 generateExportHTML 以兼容原有导出 HTML 需求
+    function generateExportHTML(data){ return ''; }
+
+    // ========== 冻结系统 ==========
+    let isFrozen=false, frozenGroup=null, frozenInstanceIndex=-1, focusPlane=null, currentFrozenTexIdx=-1;
+    const FOCUS_SIZE=20;
+
+    function updateHint(){
+        if(!isFrozen)return;
+        frozenHint.textContent=`🔍 第 ${currentFrozenTexIdx+1}/${photoTextures.length} 张 · 空格切换 · 双击空白或ESC退出`;
+    }
+    function handleDoubleClick(cx,cy){
+        if(isMouseMode||!videoEl.srcObject)return;
+        const mouse=new THREE.Vector2((cx/innerWidth)*2-1, -(cy/innerHeight)*2+1);
+        const rc=new THREE.Raycaster(); rc.setFromCamera(mouse,camera);
+        if(!isFrozen){
+            const hits=rc.intersectObjects(photoGroups);
+            if(hits.length&&hits[0].instanceId!==undefined){
+                enterFreeze(hits[0].object, hits[0].instanceId);
+            }
+        }else{
+            const hits=rc.intersectObjects(photoGroups);
+            if(!hits.length) exitFreeze();
+        }
+    }
+    function enterFreeze(mesh,instId){
+        if(isFrozen)return;
+        isFrozen=true; frozenGroup=mesh; frozenInstanceIndex=instId;
+        const tex=mesh.material.map;
+        currentFrozenTexIdx=photoTextures.indexOf(tex);
+        if(currentFrozenTexIdx<0)currentFrozenTexIdx=0;
+        mainPoints.visible=false; glowPoints.visible=false; photoGroups.forEach(m=>m.visible=false);
+        const geo=new THREE.PlaneGeometry(1,1);
+        const mat=new THREE.MeshBasicMaterial({map:tex,side:THREE.DoubleSide,transparent:true,depthTest:false,depthWrite:false});
+        focusPlane=new THREE.Mesh(geo,mat); focusPlane.renderOrder=999; scene.add(focusPlane);
+        photoCaption.textContent=tex.userData.caption||''; photoCaption.classList.add('visible');
+        updateHint(); frozenHint.style.opacity='1';
+    }
+    function exitFreeze(){
+        if(!isFrozen)return;
+        if(currentFrozenTexIdx>=0&&currentFrozenTexIdx<photoTextures.length)
+            photoTextures[currentFrozenTexIdx].userData.caption=photoCaption.textContent.trim();
+        isFrozen=false; frozenGroup=null; frozenInstanceIndex=-1; currentFrozenTexIdx=-1;
+        if(focusPlane){ scene.remove(focusPlane); focusPlane.geometry.dispose(); focusPlane.material.dispose(); focusPlane=null; }
+        mainPoints.visible=!showPhotoMode; glowPoints.visible=!showPhotoMode;
+        photoGroups.forEach(m=>m.visible=showPhotoMode);
+        updatePhotoInstances(handX, handY);
+        photoCaption.classList.remove('visible'); photoCaption.textContent=''; frozenHint.style.opacity='0';
+    }
+    function switchNextPhoto(){
+        if(!isFrozen||!focusPlane||!photoTextures.length)return;
+        if(currentFrozenTexIdx>=0) photoTextures[currentFrozenTexIdx].userData.caption=photoCaption.textContent.trim();
+        currentFrozenTexIdx=(currentFrozenTexIdx+1)%photoTextures.length;
+        const tex=photoTextures[currentFrozenTexIdx];
+        focusPlane.material.map=tex; focusPlane.material.needsUpdate=true;
+        photoCaption.textContent=tex.userData.caption||'';
+        updateHint();
+    }
+    photoCaption.addEventListener('input',()=>{
+        if(isFrozen&&currentFrozenTexIdx>=0) photoTextures[currentFrozenTexIdx].userData.caption=photoCaption.textContent.trim();
+    });
+    window.addEventListener('dblclick',e=>handleDoubleClick(e.clientX,e.clientY));
+    window.addEventListener('keydown',e=>{
+        if(e.code==='Space'&&isFrozen){ e.preventDefault(); switchNextPhoto(); return; }
+        if(e.key==='Escape'&&isFrozen){ exitFreeze(); return; }
+        if(e.key.toLowerCase()==='m'){
+            if(!isMouseMode) switchToMouseMode();
+            else{ isMouseMode=false; initialPalmDistance=null; smoothedPalmDistance=null; modeIndicator.textContent='🖐 手势模式'; modeIndicator.classList.remove('mouse-mode'); initMediaPipe(); }
+        }
+        if(e.key.toLowerCase()==='r'){ targetGestureScale=1; mouseWheelScale=1; initialPalmDistance=null; smoothedPalmDistance=null; targetHandX=0; targetHandY=0; }
+        if(e.key.toLowerCase()==='p'&&photoTextures.length)togglePhotoMode(!showPhotoMode);
+    });
+
+    // ========== 手势/鼠标控制 ==========
+    let handX=0,handY=0,targetHandX=0,targetHandY=0;
+    let gestureScale=1,targetGestureScale=1;
+    let initialPalmDistance=null,smoothedPalmDistance=null;
+    let isHandDetected=false,isMouseMode=false,mouseActive=false;
+    let mouseWheelScale=1;
+    let handsInstance=null,cameraInstance=null;
+
+    async function initMediaPipe(){
+        try{
+            handsInstance=new Hands({locateFile:f=>`https://cdn.jsdelivr.net/npm/@mediapipe/hands/${f}`});
+            handsInstance.setOptions({maxNumHands:1,modelComplexity:1,minDetectionConfidence:0.6,minTrackingConfidence:0.5});
+            handsInstance.onResults(results=>{
+                if(results.multiHandLandmarks&&results.multiHandLandmarks.length){
+                    const h=results.multiHandLandmarks[0]; isHandDetected=true;
+                    targetHandX=(h[9].x-0.5)*-90; targetHandY=(h[9].y-0.5)*-55;
+                    const dx=h[12].x-h[0].x,dy=h[12].y-h[0].y,dz=(h[12].z||0)-(h[0].z||0);
+                    const dist=Math.sqrt(dx*dx+dy*dy+dz*dz);
+                    if(dist>0.05){
+                        if(initialPalmDistance===null){initialPalmDistance=dist;smoothedPalmDistance=dist;}
+                        smoothedPalmDistance=smoothedPalmDistance*0.75+dist*0.25;
+                        targetGestureScale=Math.max(0.4,Math.min(2.8,smoothedPalmDistance/(initialPalmDistance||0.25)));
+                    }
+                }else isHandDetected=false;
+            });
+            cameraInstance=new Camera(videoEl,{
+                onFrame:async()=>{if(handsInstance&&videoEl.readyState>=2)await handsInstance.send({image:videoEl});},
+                width:640,height:480
+            });
+            await cameraInstance.start();
+            isMouseMode=false; modeIndicator.textContent='🖐 手势模式'; modeIndicator.classList.remove('mouse-mode');
+            cameraPreview.classList.remove('hidden');
+        }catch(e){console.warn('摄像头失败，切换鼠标模式');switchToMouseMode();}
+    }
+    function switchToMouseMode(){
+        isMouseMode=true; isHandDetected=false;
+        if(cameraInstance)try{cameraInstance.stop();}catch(e){}
+        cameraPreview.classList.add('hidden');
+        modeIndicator.textContent='🖱 鼠标模式'; modeIndicator.classList.add('mouse-mode');
+    }
+    setTimeout(()=>{if(!isHandDetected&&!isMouseMode)switchToMouseMode();},6000);
+    initMediaPipe();
+
+    window.addEventListener('mousemove',e=>{
+        if(!isMouseMode)return; mouseActive=true;
+        targetHandX=((e.clientX/innerWidth)-0.5)*100; targetHandY=(-(e.clientY/innerHeight)+0.5)*70;
+    });
+    window.addEventListener('wheel',e=>{
+        if(!isMouseMode)return; e.preventDefault();
+        mouseWheelScale-=e.deltaY*0.001; mouseWheelScale=Math.max(0.4,Math.min(2.8,mouseWheelScale));
+        targetGestureScale=mouseWheelScale;
+    },{passive:false});
+    window.addEventListener('touchmove',e=>{
+        if(!isMouseMode)return;
+        if(e.touches.length===1){
+            mouseActive=true;
+            targetHandX=((e.touches[0].clientX/innerWidth)-0.5)*100;
+            targetHandY=(-(e.touches[0].clientY/innerHeight)+0.5)*70;
+        }
+        if(e.touches.length===2){
+            const dx=e.touches[0].clientX-e.touches[1].clientX,dy=e.touches[0].clientY-e.touches[1].clientY;
+            const dist=Math.sqrt(dx*dx+dy*dy);
+            if(initialPalmDistance===null)initialPalmDistance=dist;
+            targetGestureScale=Math.max(0.4,Math.min(2.8,dist/(initialPalmDistance||200)));
+        }
+    },{passive:false});
+
+    const clock=new THREE.Clock();
+    let finalScale=1;
+    function lerp(a,b,t){return a+(b-a)*t;}
+    function lerpArr(arr,tgt,cnt,t){for(let i=0;i<cnt*3;i++)arr[i]=lerp(arr[i],tgt[i],t);}
+
+    function animate(){
+        requestAnimationFrame(animate);
+        const dt=Math.min(clock.getDelta(),0.1);
+        handX=lerp(handX,targetHandX,0.12); handY=lerp(handY,targetHandY,0.12);
+        gestureScale=lerp(gestureScale,targetGestureScale,0.1); finalScale=gestureScale;
+
+        // 相机推拉：缩放越大，相机越近
+        camera.position.z = BASE_CAMERA_Z / finalScale;
+        camera.lookAt(0, 0, 0);
+
+        if(isFrozen){
+            if(focusPlane){
+                focusPlane.position.set(0,0,0); focusPlane.lookAt(camera.position); focusPlane.rotateY(Math.PI);
+                focusPlane.scale.set(FOCUS_SIZE,FOCUS_SIZE,1);
+            }
+        }else{
+            // 粒子平滑
+            lerpArr(mainPosArr,mainTgtPos,MAIN_PARTICLE_COUNT,0.03);
+            lerpArr(mainColArr,mainTgtCol,MAIN_PARTICLE_COUNT,0.03);
+            lerpArr(glowPosArr,glowTgtPos,GLOW_PARTICLE_COUNT,0.03);
+            lerpArr(glowColArr,glowTgtCol,GLOW_PARTICLE_COUNT,0.03);
+
+            // 照片球体旋转
+            photoRotationY+=dt*0.25; photoRotationX+=dt*0.06;
+            const rot=new THREE.Matrix4().makeRotationY(photoRotationY).multiply(new THREE.Matrix4().makeRotationX(photoRotationX));
+            const v=new THREE.Vector3();
+            for(let i=0;i<TOTAL_PHOTO_COUNT;i++){
+                const i3=i*3;
+                v.set(basePhotoPositions[i3],basePhotoPositions[i3+1],basePhotoPositions[i3+2]);
+                v.applyMatrix4(rot);
+                photoTargetPositions[i3]=v.x; photoTargetPositions[i3+1]=v.y; photoTargetPositions[i3+2]=v.z;
+            }
+            lerpArr(photoPositions,photoTargetPositions,TOTAL_PHOTO_COUNT,0.03);
+
+            mainGeo.attributes.position.needsUpdate=true; mainGeo.attributes.color.needsUpdate=true;
+            glowGeo.attributes.position.needsUpdate=true; glowGeo.attributes.color.needsUpdate=true;
+
+            // 平移量与相机距离成比例
+            const dynamicOffsetX = handX * (BASE_CAMERA_Z / camera.position.z);
+            const dynamicOffsetY = handY * (BASE_CAMERA_Z / camera.position.z);
+            updatePhotoInstances(dynamicOffsetX, dynamicOffsetY);
+
+            mainPoints.rotation.y+=dt*0.25; mainPoints.rotation.x+=dt*0.06;
+            glowPoints.rotation.y+=dt*0.2; glowPoints.rotation.x+=dt*0.04;
+            bgStars.rotation.y+=dt*0.04; bgStars.rotation.x+=dt*0.015;
+            mainPoints.scale.setScalar(finalScale); glowPoints.scale.setScalar(finalScale*1.08);
+            mainPoints.position.set(handX,handY,0); glowPoints.position.set(handX,handY,0);
+        }
+        glowMat.opacity=Math.max(0.35,Math.min(0.75,0.55+(finalScale-0.5)*0.15));
+        renderer.render(scene,camera);
+        scaleDisplay.textContent=finalScale.toFixed(2)+'x';
+        if(isMouseMode&&!mouseActive){ targetHandX*=0.95; targetHandY*=0.95; }
+    }
+    window.addEventListener('resize',()=>{ camera.aspect=innerWidth/innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth,innerHeight); });
+    function hideLoader(){ loader.classList.add('hidden'); setTimeout(()=>{ if(loader.parentNode)loader.remove(); },700); }
+    setTimeout(()=>{ if(!isHandDetected&&!isMouseMode)switchToMouseMode(); hideLoader(); },4000);
+    setTimeout(hideLoader,8000);
+    animate();
+    console.log('🚀 Aetheris Pro v3.9 相机推拉缩放，照片永不拥挤');
+})();
+</script>
+</body>
+</html>
